@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "checked": "2026-12-05T08:59:35+00:00",
-  "complete": false,
+  "checked": "2026-12-05T21:16:46+00:00",
+  "complete": true,
   "offline": false,
-  "last_success": "2026-11-29T21:16:41+00:00",
+  "last_success": "2026-12-05T21:16:46+00:00",
   "scope": "登记栏目、证监会首页重点链接及历史已采集来源；不代表官方资料全量覆盖",
   "sources": [
     {
@@ -53,7 +53,8 @@
     },
     {
       "url": "https://kjs.mof.gov.cn/zhengcejiedu/",
-      "ok": false
+      "ok": true,
+      "articles": 1
     },
     {
       "url": "https://kjs.mof.gov.cn/zhengcejiedu/index_1.htm",
@@ -82,7 +83,8 @@
     },
     {
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/cqgqtzzzsswd/",
-      "ok": false
+      "ok": true,
+      "articles": 5
     },
     {
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/gdzczzsswd/",
@@ -235,17 +237,8 @@
       "articles": 9
     }
   ],
-  "errors": [
-    {
-      "url": "https://kjs.mof.gov.cn/zhengcejiedu/",
-      "error": "502 Server Error: Bad Gateway for url: https://kjs.mof.gov.cn/zhengcejiedu/"
-    },
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/cqgqtzzzsswd/",
-      "error": "502 Server Error: Bad Gateway for url: https://kjs.mof.gov.cn/zt/kjzzss/sswd/cqgqtzzzsswd/"
-    }
-  ],
-  "err": "本次检查不完整，请查看来源明细；保留上次成功正文。",
+  "errors": [],
+  "err": null,
   "counts": {
     "checked_documents": 231,
     "discovered": 231,
@@ -253,7 +246,7 @@
     "added": 0,
     "changed": 0
   },
-  "run_url": "https://github.com/pymask/cas-kb/actions/runs/47501853179",
+  "run_url": "https://github.com/pymask/cas-kb/actions/runs/47570185514",
   "new_std": [],
   "new_interp": [],
   "notices": []
