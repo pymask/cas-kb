@@ -1,7 +1,7 @@
 {
   "schema": 2,
-  "checked": "2026-12-07T09:47:29+00:00",
-  "complete": true,
+  "checked": "2026-12-08T02:57:28+00:00",
+  "complete": false,
   "offline": false,
   "last_success": "2026-12-07T09:47:29+00:00",
   "scope": "登记栏目、证监会首页重点链接及历史已采集来源；不代表官方资料全量覆盖",
@@ -73,8 +73,7 @@
     },
     {
       "url": "https://www.csrc.gov.cn/",
-      "ok": true,
-      "articles": 1
+      "ok": false
     },
     {
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/chzzsswd/",
@@ -237,8 +236,13 @@
       "articles": 9
     }
   ],
-  "errors": [],
-  "err": null,
+  "errors": [
+    {
+      "url": "https://www.csrc.gov.cn/",
+      "error": "HTTPSConnectionPool(host='www.csrc.gov.cn', port=443): Read timed out. (read timeout=8)"
+    }
+  ],
+  "err": "本次检查不完整，请查看来源明细；保留上次成功正文。",
   "counts": {
     "checked_documents": 231,
     "discovered": 231,
@@ -246,7 +250,7 @@
     "added": 0,
     "changed": 0
   },
-  "run_url": "https://github.com/pymask/cas-kb/actions/runs/47793494475",
+  "run_url": "https://github.com/pymask/cas-kb/actions/runs/47974923556",
   "new_std": [],
   "new_interp": [],
   "notices": []
