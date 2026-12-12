@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "checked": "2026-12-11T06:34:06+00:00",
-  "complete": false,
+  "checked": "2026-12-12T06:31:12+00:00",
+  "complete": true,
   "offline": false,
-  "last_success": "2026-12-10T04:06:47+00:00",
+  "last_success": "2026-12-12T06:31:12+00:00",
   "scope": "登记栏目、证监会首页重点链接及历史已采集来源；不代表官方资料全量覆盖",
   "sources": [
     {
@@ -237,21 +237,16 @@
       "articles": 9
     }
   ],
-  "errors": [
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/kuaijizhunzeshishi/200806/t20080618_46223.htm",
-      "error": "502 Server Error: Bad Gateway for url: https://kjs.mof.gov.cn/zt/kjzzss/kuaijizhunzeshishi/200806/t20080618_46223.htm"
-    }
-  ],
-  "err": "本次检查不完整，请查看来源明细；保留上次成功正文。",
+  "errors": [],
+  "err": null,
   "counts": {
-    "checked_documents": 230,
+    "checked_documents": 231,
     "discovered": 231,
     "library": 231,
     "added": 0,
     "changed": 0
   },
-  "run_url": "https://github.com/pymask/cas-kb/actions/runs/48729292546",
+  "run_url": "https://github.com/pymask/cas-kb/actions/runs/48941950874",
   "new_std": [],
   "new_interp": [],
   "notices": []
