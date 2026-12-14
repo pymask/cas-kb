@@ -4,6 +4,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urlunsplit
+import os
 import requests
 from bs4 import BeautifulSoup
 ROOT=Path(__file__).resolve().parents[1]
@@ -19,7 +20,7 @@ def canonical(url):
 def fetch_once(url):
     url=canonical(url)
     for _ in range(5):
-        r=requests.get(url,timeout=(8,25),headers={'User-Agent':'CAS-KB/2.0 official-source research'},allow_redirects=False)
+        r=requests.get(url,timeout=(15,25),headers={'User-Agent':'CAS-KB/2.0 official-source research'},allow_redirects=False)
         if r.is_redirect:
             url=canonical(urljoin(url,r.headers['Location']));continue
         r.raise_for_status()
@@ -27,16 +28,42 @@ def fetch_once(url):
         return r,url
     raise ValueError('重定向次数过多')
 
+def transient(exc):
+    if isinstance(exc, requests.HTTPError):
+        code = exc.response.status_code if exc.response is not None else 0
+        return code in (408, 429) or 500 <= code <= 599
+    return isinstance(exc, (requests.Timeout, requests.ConnectionError)) and not isinstance(
+        exc, (requests.exceptions.SSLError, requests.exceptions.ProxyError))
+
+
 def fetch(url):
-    for attempt in range(4):
-        try:return fetch_once(url)
-        except (requests.Timeout, requests.ConnectionError, requests.HTTPError) as exc:
-            # Do not retry ordinary client errors such as missing documents.
-            if isinstance(exc, requests.HTTPError):
-                status = exc.response.status_code if exc.response is not None else 0
-                if status != 429 and not 500 <= status <= 599:raise
-            if attempt==3:raise
-            time.sleep(2 * (attempt+1))
+    # Space out the final attempt without increasing request volume.
+    delays = (0, 2, 6, 25)
+    for attempt, delay in enumerate(delays):
+        if delay:
+            time.sleep(delay)
+        try:
+            return fetch_once(url)
+        except requests.RequestException as exc:
+            if not transient(exc) or attempt == len(delays) - 1:
+                raise
+
+
+def check_exit(status, previous):
+    errors = status['errors']
+    if not errors:
+        return
+    # Only tolerate a single degraded scheduled run with usable results.
+    if (os.environ.get('GITHUB_EVENT_NAME') == 'schedule'
+            and previous.get('complete') is True
+            and len(errors) <= 3
+            and all(e.get('transient') for e in errors)
+            and any(s['ok'] for s in status['sources'])
+            and status['counts']['checked_documents'] > 0):
+        print(f"::warning::本次检查不完整，{len(errors)} 个请求重试后仍失败。保留已有内容，详见 update_status.json。连续检查不完整将报错。")
+        return
+    raise SystemExit(2)
+
 
 def word_text(data,ext):
     if ext=='.docx':
@@ -105,7 +132,9 @@ def document(item):
                 if len(at.strip())<40:raise ValueError('Word正文过短')
                 a['text']=at;a['status']='extracted'
             else:a['error']='附件格式需人工提取，正文尚不包含该附件全文'
-        except Exception as e:a['error']=str(e)[:240]
+        except Exception as e:
+            a['error']=str(e)[:240]
+            if transient(e):a['transient']=True
         attachments.append(a)
     if not text.strip():text='此发布页正文见附件。'
     kind=classify(title,item.get('kind','官方资料'))
@@ -159,7 +188,7 @@ def discover(config,max_pages):
                     queue.append((u,source,depth+1))
             if not recognized and not any(u.startswith(source['prefix']) and u.endswith('/') for u in ls):raise ValueError('栏目结构异常或无可识别条目')
             reports.append({'url':url,'ok':True,'articles':count})
-        except Exception as e:errors.append({'url':url,'error':str(e)[:240]});reports.append({'url':url,'ok':False})
+        except Exception as e:errors.append({'url':url,'error':str(e)[:240],'transient':transient(e)});reports.append({'url':url,'ok':False})
     if queue:errors.append({'url':'discovery','error':'达到栏目抓取上限；未遍历栏目不声明已检查'})
     return found,errors,reports
 
@@ -186,17 +215,17 @@ def main():
                 failed=any(a['status']!='extracted' for a in d['attachments'])
                 if not (failed and d['url'] in existing):docs.append(d)
                 for a in d['attachments']:
-                    if a['status']!='extracted':errors.append({'url':a['url'],'error':a.get('error','附件待提取')})
-            except Exception as e:errors.append({'url':futures[f]['url'],'error':str(e)[:240]})
+                    if a['status']!='extracted':errors.append({'url':a['url'],'error':a.get('error','附件待提取'),'transient':a.get('transient',False)})
+            except Exception as e:errors.append({'url':futures[f]['url'],'error':str(e)[:240],'transient':transient(e)})
     events,total=ingest(ROOT,docs,now)
     previous=json.loads((ROOT/'update_status.json').read_text())
     complete=not errors and not args.seeds_only
     status={'schema':2,'checked':now,'complete':complete,'offline':False,'last_success':now if complete else previous.get('last_success'),
       'scope':'登记栏目、证监会首页重点链接及历史已采集来源；不代表官方资料全量覆盖','sources':reports,'errors':errors,'err':None if complete else '本次检查不完整，请查看来源明细；保留上次成功正文。',
-      'counts':{'checked_documents':len(docs),'discovered':len(items),'library':total,'added':sum(e['type']=='added' for e in events),'changed':sum(e['type']=='changed' for e in events)},'run_url':__import__('os').environ.get('RUN_URL'),'new_std':[],'new_interp':[],'notices':[]}
+      'counts':{'checked_documents':len(docs),'discovered':len(items),'library':total,'added':sum(e['type']=='added' for e in events),'changed':sum(e['type']=='changed' for e in events)},'run_url':os.environ.get('RUN_URL'),'new_std':[],'new_interp':[],'notices':[]}
     save(ROOT/'update_status.json',status)
     cp=ROOT/'data/checks.json';checks=json.loads(cp.read_text()) if cp.exists() else []
     save(cp,([status]+checks)[:180])
     print(json.dumps(status['counts'],ensure_ascii=False));print('errors',len(errors))
-    if errors:raise SystemExit(2)
+    check_exit(status,previous)
 if __name__=='__main__':main()

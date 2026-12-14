@@ -58,4 +58,62 @@ class UpdateTests(unittest.TestCase):
     def test_attachment_change_in_diff(self):
         d={'text':'正文','attachments':[{'text':'旧附件'}]};n=copy.deepcopy(d);n['attachments'][0]['text']='新附件'
         self.assertEqual(diff(d,n)[0]['after'],['新附件'])
+class ScheduledCheckTests(unittest.TestCase):
+    @patch.dict('os.environ', GITHUB_EVENT_NAME='schedule')
+    def test_partial_run_preserves_snapshot_and_escalates(self):
+        import upd_status as updater
+        with tempfile.TemporaryDirectory() as folder, patch.object(updater, 'ROOT', Path(folder)), patch.object(sys, 'argv', ['upd_status.py']):
+            root = Path(folder)
+            docs = [{'url':'https://kjs.mof.gov.cn/'+name, 'title':name, 'text':name, 'attachments':[]} for name in ['a','b']]
+            ingest(root, docs, '2026-12-01')
+            library = root/'data/library.json'
+            before = library.read_bytes()
+            updater.save(root/'data/sources.json', {'documents':docs})
+            updater.save(root/'update_status.json', {'complete':True, 'last_success':'2026-12-01'})
+            def collect(item):
+                if item['title'] == 'b':
+                    raise requests.HTTPError(response=Mock(status_code=502))
+                return item
+            with patch.object(updater, 'discover', return_value=({}, [], [{'ok':True}])), patch.object(updater, 'document', side_effect=collect), patch('builtins.print'):
+                updater.main()
+                status = json.loads((root/'update_status.json').read_text())
+                self.assertFalse(status['complete'])
+                self.assertEqual(status['last_success'], '2026-12-01')
+                self.assertEqual(status['errors'][0]['url'], docs[1]['url'])
+                with self.assertRaises(SystemExit):
+                    updater.main()
+                self.assertEqual(library.read_bytes(), before)
+                self.assertEqual(len(json.loads((root/'data/checks.json').read_text())), 2)
+
+    def test_retry_limit(self):
+        with patch('upd_status.fetch_once', side_effect=requests.Timeout()) as get, patch('upd_status.time.sleep') as sleep:
+            with self.assertRaises(requests.Timeout):
+                fetch('https://www.csrc.gov.cn/')
+            self.assertEqual(get.call_count, 4)
+            self.assertEqual([x.args[0] for x in sleep.call_args_list], [2, 6, 25])
+
+    def test_discovery_errors(self):
+        cfg = {'feeds':[{'urls':['https://www.csrc.gov.cn/']}]}
+        for error, expected in [(requests.Timeout(), True), (requests.HTTPError(response=Mock(status_code=502)), True),
+                                (requests.exceptions.SSLError(), False), (ValueError(), False)]:
+            with patch('upd_status.fetch', side_effect=error):
+                self.assertEqual(discover(cfg, 10)[1][0]['transient'], expected)
+
+    @patch.dict('os.environ', GITHUB_EVENT_NAME='schedule')
+    def test_warning_and_escalation(self):
+        from upd_status import check_exit
+        status = {'errors':[{'transient':True}], 'sources':[{'ok':True}], 'counts':{'checked_documents':230}}
+        good = {'complete':True}
+        with patch('builtins.print') as log:
+            check_exit(status, good)
+            self.assertIn('::warning::', log.call_args.args[0])
+        for changes, previous in [({}, {'complete':False}), ({}, {}),
+                                  ({'errors':[{}]}, good), ({'errors':status['errors']*4}, good),
+                                  ({'sources':[]}, good), ({'counts':{'checked_documents':0}}, good)]:
+            with self.assertRaises(SystemExit) as result:
+                check_exit({**status, **changes}, previous)
+            self.assertEqual(result.exception.code, 2)
+        with patch.dict('os.environ', GITHUB_EVENT_NAME='workflow_dispatch'), self.assertRaises(SystemExit):
+            check_exit(status, good)
+
 if __name__=='__main__':unittest.main()
