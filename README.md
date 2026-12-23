@@ -67,6 +67,10 @@
 - 如果显示**检查不完整**，请展开来源检查明细。无法成功读取的资料会保留上一次可用正文，请到官方来源核对。
 - 页面上的**刷新检查记录**只重新读取已有结果，不会立即启动抓取。需要立即检查时，仓库维护者可在 [GitHub Actions](https://github.com/pymask/cas-kb/actions/workflows/update-check.yml) 中选择 **Run workflow**。
 
+遇到短暂超时或 502，采集器会先处理其他来源，再补查失败的栏目、正文或附件。更新记录显示补查和恢复数量。补查后仍有缺失，页面保留上次可用内容，明确标出本次检查不完整及最近完整检查时间。连续不完整、大范围异常、解析错误和手动检查失败仍会告警。
+
+工作台和科目查询可独立使用。正文、版本记录和检查历史按需加载。如果某一项暂时不可用，点该项的 **重新加载** 即可，其他页面仍能使用。
+
 自动采集会更新官方资料库，不会自动改写历史条文的效力、科目关联或人工修订。草案也不会被自动视为正式生效文件。
 
 ## 给维护者
@@ -85,7 +89,7 @@ python3 -m http.server 8765
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python scripts/validate.py
-node --test tests/practice.test.js
+node --test tests/*.test.js
 ```
 
 ### 维护科目和引文
