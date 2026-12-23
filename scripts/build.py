@@ -41,9 +41,12 @@ def build():
         comparisons.append({'type':'comparison','title':title+'：'+str(years[-2])+'版 / '+str(years[-1])+'版','at':'2026-10-28T00:00:00+08:00','url':source,'analysis':note,'changes':diff({'text':'\n'.join(r['t'] for r in before)},{'text':'\n'.join(r['t'] for r in after)})})
     (ROOT/'data/comparisons.json').write_text(json.dumps(comparisons,ensure_ascii=False,indent=2)+'\n')
     tree=read('tree'); sub=read('subtree'); stat=read('stat')
+    from practice import compile_practice
+    practice = compile_practice(data, sub, read)
+    stat['sb'] = len(practice['accounts'])
     # Source snapshots are searchable in the separate live library. Do not silently
     # replace curated article IDs, legal status, or subject mappings.
-    payload={'DATA':data,'TREE':tree,'SUBTREE':sub,'STAT':stat,'MATHIMG':read('mathimg')}
+    payload={'DATA':data,'TREE':tree,'SUBTREE':sub,'STAT':stat,'MATHIMG':read('mathimg'),'PRACTICE':practice}
     (ROOT/'assets/data.js').write_text('\n'.join('const '+k+' = '+json.dumps(v,ensure_ascii=False).replace('<','\\u003c')+';' for k,v in payload.items())+'\n')
     (ROOT/'data/quality.json').write_text(json.dumps({'issues':issues,'repairs':list(repairs.values()),'records':len(data),'documents':len(set(r['u'] for r in data))},ensure_ascii=False,indent=2)+'\n')
 if __name__=='__main__':build()

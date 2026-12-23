@@ -9,7 +9,7 @@ const _STAT_NS = 'cas-kb-2026';
    改密码：把新密码用 sha256 算出的十六进制串替换 PW_HASH 即可。
    注：纯静态站点无法做到真·保密——懂技术者可用开发者工具跳过门或直取数据；
        本门用于拦住随手打开的路人。若要真保密请改用服务端鉴权。 */
-const PW_HASH = "f109f5e6a616608d0df20ce95bd23c17608166dfc5e6eb4ac451abb86059e49f"; // 默认密码 lxnb（SHA-256）
+const PW_HASH = "f109f5e6a616608d0df20ce95bd23c17608166dfc5e6eb4ac451abb86059e49f";
 const K256 = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
@@ -61,7 +61,7 @@ function sha256Hex(s){
   const err=document.getElementById('gerr');
   if(!gate||!app) return;
   function unlock(){ gate.style.display='none'; app.style.visibility='visible'; try{sessionStorage.setItem('kb_gate','1');}catch(e){} recordVisit(); }
-  if(sessionStorage.getItem('kb_gate')==='1'){ unlock(); return; }
+  try{ if(sessionStorage.getItem('kb_gate')==='1'){ unlock(); return; } }catch(e){}
   function tryOpen(){
     const v=inp.value;
     if(!v){ err.textContent='请输入访问密码'; return; }
@@ -90,6 +90,9 @@ function mkState(extra){
     mode: S.mode,
     focus: S.focus,
     q: S.q,
+    hub: S.hub,
+    expanded: [...document.querySelectorAll('#content details')].map(d => d.open),
+    compare: document.querySelector('[data-compare]')?.value,
     scroll: snapScroll()
   }, extra || {});
 }
@@ -106,7 +109,9 @@ function restore(st){
   document.getElementById('q').value = S.q;
   syncSearchUI();
   setModeUIQuiet();
-  if(S.q){ doSearch(true); }
+  if(st.hub){ hub(st.hub.page, st.hub.id, st.scroll); return; }
+  S.hub = null;
+  if(S.q){ doSearch(); }
   else if(S.mode==='subj'){
     if(S.focus && S.focus.startsWith('科目：')) showSubj(S.focus.slice(3), true);
     else { document.getElementById('content').innerHTML = subjWelcome(); }
@@ -115,7 +120,14 @@ function restore(st){
     else document.getElementById('content').innerHTML = welcome();
   }
   const c = document.getElementById('content');
-  if(c) c.scrollTop = st.scroll || 0;
+  const select = c.querySelector('[data-compare]');
+  if(select && st.compare){
+    select.value = st.compare;
+    select.dispatchEvent(new Event('change', {bubbles:true}));
+  }
+  c.querySelectorAll('details').forEach((d,i) => { if(i < st.expanded.length) d.open = st.expanded[i]; });
+  c.scrollTop = st.scroll || 0;
+  updateMetabar();
   hlNav();
   renderCrumb();
 }
@@ -151,18 +163,12 @@ function renderCrumb(){
     if(S.focus) html += '<i>›</i><b>' + esc(S.focus) + '</b>';
   }
   path.innerHTML = html;
-  bar.classList.toggle('on', true);
+  bar.classList.toggle('on', !S.hub);
 }
 document.getElementById('crumbpath').addEventListener('click', e=>{
   const a = e.target.closest('[data-crumb]');
   if(!a) return;
-  pushHist(S.q ? '搜索结果' : (S.focus || '首页'));
-  S.q=''; document.getElementById('q').value=''; syncSearchUI();
-  S.focus = null;
-  S.mode = (S.mode==='subj') ? 'subj' : 'std';
-  setModeUIQuiet();
-  document.getElementById('content').innerHTML = S.mode==='subj' ? subjWelcome() : welcome();
-  hlNav(); renderCrumb(); updateMetabar();
+  openDirectory(S.mode);
 });
 document.getElementById('backBtn').addEventListener('click', goBack);
 /* 键盘：Alt/⌘ + ← 也能返回 */
@@ -250,7 +256,8 @@ function renderSubj(nav){
     const sk = el('div','skid');
     g.items.forEach(s=>{
       const a = el('a'); a.dataset.sname = s.name;
-      a.innerHTML = `<span class="code">${s.code||'—'}</span><span>${esc(s.name)}</span><span class="dcount">${(s.n||0)}</span>`;
+      a.innerHTML = `<span class="code">${s.code||'—'}</span><span>${esc(s.name)}</span>
+        <span class="dcount" title="财政部引文数">${PRACTICE.accounts[s.name].refs.length} 条依据</span>`;
       a.onclick = (ev)=>{ ev.preventDefault(); showSubj(s.name); };
       sk.appendChild(a);
     });
@@ -290,6 +297,7 @@ function showDoc(group, jumpTo, silent){
       `<div class="empty">未找到文档「${esc(group)}」。</div>`; return; }
   }
   if(!silent) pushHist(S.focus || '首页');
+  beginView('std');
   const doc = findDoc(group);
   const all = [];
   doc.chapters.forEach(c=>c.items.forEach(i=>all.push(i)));
@@ -408,7 +416,7 @@ function card(i, active, terms){
     <div class="chd"><span class="no">${hl(r.k==='实施问答' ? (r.qsum||r.no) : (r.no.length>60?r.no.slice(0,60)+'…':r.no), T)}</span>
       ${r.c?`<span class="ttl">${hl(r.c, T)}</span>`:''}
       ${badge}</div>
-    <div class="bd">${r.review_note?`<div class="hub-note">${esc(r.review_note)} <a href="${escAttr(r.review_source)}" target="_blank" rel="noopener">实施通知</a></div>`:""}<div class="tag">${esc(r.s || "效力待核验")}</div>${qb}<div class="txt">${linkifyRefs(i, T)}</div>${rel}${refs}</div>
+    <div class="bd">${r.review_note?`<div class="hub-note">${esc(r.review_note)} <a href="${escAttr(r.review_source)}" target="_blank" rel="noopener">复核来源</a></div>`:""}<div class="tag">${esc(r.s || "效力待核验")}</div>${qb}<div class="txt">${linkifyRefs(i, T)}</div>${rel}${refs}</div>
   </div>`;
 }
 /* 涉及准则的短标签：第14号——收入 → 第14号；解释第20号 → 解释20号 */
@@ -492,108 +500,61 @@ function scoreRec(r, terms){
 
 /* 高亮：把命中词用 <span class="kw"> 包裹 */
 function hl(str, terms){
-  let out = esc(str);
-  if(!terms.length) return out;
-  // 按词长降序，避免短词先替换破坏长词
-  const list = terms.map(x=>x.t).filter(Boolean).sort((a,b)=>b.length-a.length);
-  const used = [];
-  list.forEach(w=>{
-    if(!w) return;
-    const safe = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp('(' + safe + ')', 'gi');
-    out = out.replace(re, function(mm){
-      // 避免把已有标签内部再包一层
-      used.push(w);
-      return '<span class="kw">' + mm + '</span>';
-    });
-  });
-  return out;
+  const list = terms.map(x => x.t).filter(Boolean).sort((a,b) => b.length - a.length);
+  if(!list.length) return esc(str);
+  const pattern = list.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return (str || '').split(new RegExp('(' + pattern + ')', 'gi'))
+    .map((part,i) => i % 2 ? '<span class="kw">' + esc(part) + '</span>' : esc(part)).join('');
 }
 
-/* 计算命中集合（供搜索与联想共用） */
-/* 科目命中：科目名与查询串互含，或查询分词全部出现在科目名中。
-   返回 [{name, code, cls, items, sc}] 按相关度降序 */
-function subjFind(q){
-  const qq = (q||'').replace(/\s+/g,'');
-  if(!qq) return [];
-  const terms = tokenize(q).map(x=>x.t).filter(t=>t.length>=2);
-  const out = [];
-  SUBTREE.forEach(g=>g.items.forEach(s=>{
-    const n = s.name;
-    let sc = 0;
-    if(n === qq) sc = 200;                                   // 完全同名
-    else if(qq.length>=2 && n.includes(qq)) sc = 130;        // 科目名包含查询串
-    else if(n.length>=3 && qq.includes(n)) sc = 110;         // 查询串包含科目名
-    else if(terms.length>=2 && terms.every(t=>n.includes(t))) sc = 95; // 分词全含
-    if(sc) out.push({name:n, code:s.code, cls:s.cls, items:(s.items||[]), sc:sc});
-  }));
-  return out.sort((a,b)=> b.sc - a.sc || a.name.localeCompare(b.name,'zh'));
-}
-
+/* Only directly cited passages get added to keyword results. */
 function runSearch(q){
   const terms = tokenize(q);
-  const sj = subjFind(q);
-  // 科目桥梁：命中科目的关联条文获得加权；即使条文自身无词面命中也并入结果
-  const boost = {};
-  sj.forEach(s=>{ s.items.forEach(i=>{ boost[i] = Math.max(boost[i]||0, Math.round(s.sc*0.35)); }); });
+  const {subj, scenarios} = Guide.find(q);
+  const refs = new Set([
+    ...scenarios.flatMap(id => PRACTICE.cases[id].refs),
+    ...subj.filter(s => s.sc === 300 || !scenarios.length && s.sc >= 190)
+      .flatMap(s => PRACTICE.accounts[s.name].refs)
+  ].map(k => PRACTICE.evidence[k].article).filter(Number.isInteger));
   const hits = [];
-  DATA.forEach((r,i)=>{
-    const s = scoreRec(r, terms);
-    if(s) hits.push({ i: i, score: s.score + (boost[i]||0) });
-    else if(boost[i]) hits.push({ i: i, score: boost[i] });   // 经科目带入的关联条文
+  DATA.forEach((r, i) => {
+    const match = scoreRec(r, terms);
+    if(match || refs.has(i)) hits.push({i, score:(match?.score || 0) + (refs.has(i) ? 100 : 0)});
   });
-  hits.sort((a,b)=> b.score - a.score || a.i - b.i);
-  return { terms: terms, hits: hits, subj: sj };
+  hits.sort((a,b) => b.score - a.score || a.i - b.i);
+  return {terms, hits, subj, scenarios};
 }
 
-/* 执行搜索并渲染结果 */
-/* 科目命中卡片（搜索结果置顶 & 空结果建议共用） */
-function subjCard(s, terms){
-  return `<div class="sjhit" onclick="showSubj('${jsq(s.name)}')">
-    <span class="nm">${hl(s.name, terms)}</span>
-    ${s.code?`<span class="cd">${esc(s.code)}</span>`:''}
-    <span class="cl">${esc(s.cls)}类</span>
-    <span class="ct">关联 ${s.items.length} 条条文 →</span></div>`;
+function searchFor(q){
+  closeSug();
+  _q.blur();
+  if(!q.trim()) return;
+  pushHist();
+  S.hub = null;
+  S.q = q.trim();
+  S.focus = null;
+  document.querySelectorAll('#nav a.act').forEach(a => a.classList.remove('act'));
+  _q.value = S.q;
+  syncSearchUI();
+  doSearch();
 }
-function doSearch(silent){
-  const q = (S.q||'').trim();
+
+function doSearch(){
   const c = document.getElementById('content');
-  if(!q){ c.innerHTML = S.mode==='std'?welcome():subjWelcome(); updateMetabar(); renderCrumb(); return; }
-  const { terms, hits, subj } = runSearch(q);
-  if(!hits.length){
-    // 条文零命中但科目命中：给出科目建议而不是死胡同
-    if(subj.length){
-      c.innerHTML = `<div class="empty">条文中未直接命中「${esc(q)}」，但找到相关会计科目：<br><br></div>` +
-        subj.slice(0,6).map(s=>subjCard(s, terms)).join('') +
-        `<div class="empty" style="margin-top:10px"><span style="color:var(--sub)">提示：点击科目可查看其关联的准则条文、解释与实施问答。</span></div>`;
-    } else {
-      c.innerHTML = `<div class="empty">没有找到与「${esc(q)}」相关的条文。<br><br>
-        <span style="color:var(--sub)">建议：<br>
-        · 减少关键词数量（多个词是「同时包含」的关系）<br>
-        · 用双引号锁定精确短语，如 <b>"预期信用损失"</b><br>
-        · 改用文号（财会〔2017〕7号）、准则编号（第14号）或科目名（使用权资产）</span></div>`;
-    }
-    updateMetabar(); renderCrumb(); return;
-  }
-  if(!silent) pushHist(S.q ? '搜索结果' : (S.focus || '首页'));
-
+  const {terms, hits, subj, scenarios} = runSearch(S.q);
   const MAX = 80;
-  const shown = hits.slice(0, MAX);
-  let html = `<div class="stat">
-    <span>共命中 <b>${hits.length}</b> 条${hits.length>MAX?`，按相关度显示前 ${MAX} 条`:''}</span>
-    <span class="sorts">相关度优先</span></div>`;
-  if(subj.length){
-    html += `<div class="sg">相关会计科目（${subj.length}）</div>` +
-      subj.slice(0,4).map(s=>subjCard(s, terms)).join('');
+  let html = Guide.results(subj, scenarios, S.q);
+  if(hits.length){
+    html += `<div class="stat"><span>条文及引用依据 <b>${hits.length}</b> 条${hits.length>MAX ? '，显示前 '+MAX+' 条' : ''}</span></div>`;
+    let curDoc = null;
+    for(const h of hits.slice(0, MAX)){
+      const r = DATA[h.i];
+      if(r.d !== curDoc){ html += `<div class="sec-h">${esc(r.d)}</div>`; curDoc = r.d; }
+      html += card(h.i, false, terms);
+    }
   }
-  let curDoc = null;
-  shown.forEach(h=>{
-    const r = DATA[h.i];
-    if(r.d !== curDoc){ html += `<div class="sec-h">${esc(r.d)}</div>`; curDoc = r.d; }
-    html += card(h.i, false, terms);
-  });
-  if(hits.length>MAX) html += `<div class="empty">结果较多，仅显示相关度最高的 ${MAX} 条。请增加关键词缩小范围。</div>`;
-  c.innerHTML = html;
+  c.innerHTML = html || `<div class="empty">没有找到与「${esc(S.q)}」相关的内容。<br>
+    可以试试科目编号、业务关键词或文号。${Guide.shortcuts()}</div>`;
   c.scrollTop = 0;
   setupObserver();
   updateMetabar();
@@ -606,42 +567,46 @@ function syncSearchUI(){
   if(el) el.classList.toggle('on', !!document.getElementById('q').value);
 }
 function closeSug(){
+  clearTimeout(_deb);
   const b = document.getElementById('sugbox');
   if(b){ b.classList.remove('on'); b.innerHTML=''; }
   _sugIdx = -1;
 }
-/* 当前键盘选中的建议项下标（-1 表示未选中）；用数组缓存避免 blur 清 DOM 后丢失 */
-let _sugItems = [];
-function pickSug(i){
-  const r = DATA[i];
-  if(!r) return;
-  pushHist('搜索结果');
-  S.mode = 'std'; setModeUIQuiet();
-  S.focus = r.g;
-  closeSug(); _q.blur();
-  showDoc(r.g, i, true);
-  hlNav();
+function chooseSuggestion(item){
+  const {s, i, scenario} = item.dataset;
+  const query = _q.value;
+  closeSug();
+  _q.blur();
+  if(s) showSubj(s);
+  else if(i != null) showSubjItem(+i);
+  else if(scenario != null) searchFor(PRACTICE.cases[scenario].title);
+  else searchFor(query);
 }
 function buildSug(q){
   const box = document.getElementById('sugbox');
   if(!q || q.length < 1){ closeSug(); return; }
-  const { terms, hits, subj } = runSearch(q);
+  const { terms, hits, subj, scenarios } = runSearch(q);
   const sTop = (subj||[]).slice(0, 3);
-  if(!hits.length && !sTop.length){ closeSug(); return; }
+  if(!hits.length && !sTop.length && !scenarios.length){ closeSug(); return; }
   const top = hits.slice(0, 12);
-  _sugItems = top.map(h=>h.i);            // 缓存：下标 -> DATA 下标
-  _sugTerms = terms;
   // 命中类型分组计数
   const kinds = {};
   hits.forEach(h=>{ const k = DATA[h.i].k; kinds[k]=(kinds[k]||0)+1; });
   let html = '';
-  // 科目命中置顶：点击直达科目视图
+  if(scenarios.length && sTop[0]?.sc !== 300){
+    html += '<div class="sg-h">业务与分录</div>';
+    scenarios.slice(0, 3).forEach(id => {
+      const example = PRACTICE.cases[id];
+      html += `<div class="sg-i" data-scenario="${id}"><span class="t">${esc(example.title)}</span>
+        <span class="m">${esc(example.accounts[0])}</span></div>`;
+    });
+  }
   if(sTop.length){
     html += `<div class="sg-h">会计科目</div>`;
     sTop.forEach(s=>{
       html += `<div class="sg-i sg-subj" data-s="${esc(s.name)}">
         <span class="t">${hl(s.name, terms)}</span>
-        <span class="m">${s.code?esc(s.code)+' · ':''}${esc(s.cls)}类 · ${s.items.length}条<span class="tagk">科目</span></span>
+        <span class="m">${s.code?esc(s.code)+' · ':''}${esc(s.cls)}类 · ${PRACTICE.accounts[s.name].refs.length}条依据<span class="tagk">科目</span></span>
       </div>`;
     });
   }
@@ -663,20 +628,12 @@ function buildSug(q){
   box.classList.add('on');
   _sugIdx = -1;
 }
-let _sugTerms = [];
-/* 把选中项标出来（同时保留在 _sugItems 中，blur 后仍可回车） */
 function sugNav(step){
-  const items = [...document.querySelectorAll('#sugbox .sg-i[data-i]')];
+  const items = [...document.querySelectorAll('#sugbox .sg-i')];
   if(!items.length) return;
   _sugIdx = Math.max(0, Math.min(items.length-1, _sugIdx + step));
   items.forEach((el,k)=>el.classList.toggle('cur', k===_sugIdx));
-  const cur = items[_sugIdx];
-  if(cur) cur.scrollIntoView({block:'nearest'});
-}
-/* 取当前键盘选中项对应的 DATA 下标；未选中返回 null */
-function sugPicked(){
-  if(_sugIdx < 0 || _sugIdx >= _sugItems.length) return null;
-  return _sugItems[_sugIdx];
+  items[_sugIdx].scrollIntoView({block:'nearest'});
 }
 
 /* ============ 科目视图 ============ */
@@ -685,33 +642,28 @@ function showSubj(name, silent){
   const c = document.getElementById('content');
   if(!s){ c.innerHTML = `<div class="empty">未找到科目「${esc(name)}」。</div>`; return; }
   if(!silent) pushHist(S.focus || '首页');
+  beginView('subj');
   S.focus = '科目：'+name;
   const idx = s.items || [];
   const zz = idx.filter(i=>DATA[i].k==='准则原文');
   const js = idx.filter(i=>DATA[i].k==='准则解释');
   const wd = idx.filter(i=>DATA[i].k==='实施问答');
   const ca = idx.filter(i=>DATA[i].k==='应用案例');
-  const stdSet = new Map();
-  idx.forEach(i=>{ const g=DATA[i].g; const wn=(g.match(/第(\d+)号/)||[])[1]; if(wn && DATA[i].k!=='实施问答') stdSet.set(wn,g); });
-  const stdChips = [...stdSet.entries()].sort((a,b)=>+a[0]-+b[0])
-    .map(([wn,g])=>`<a onclick="jumpStd('${jsq(g)}')" title="${esc(g)}">准则第${wn}号</a>`).join('');
   const sec = (title, arr)=> arr.length ? `<div class="sg">${title}（${arr.length}）</div>` + arr.map(i=>{
       const r = DATA[i];
       return `<div class="sitem"><span class="g">${esc(shortDoc(r))}${r.c?' · '+esc(r.c):''}</span>
         <a onclick="showSubjItem(${i})">${esc(r.no.length>44?r.no.slice(0,44)+'…':r.no)}</a></div>`;
     }).join('') : '';
   c.innerHTML = `<div id="subjview">
-    <div class="sh">科目：${esc(name)} ${s.code?`<span style="font-size:13px;color:var(--sub)">（${s.code}）</span>`:''}</div>
-    <div class="sc">${esc(s.cls)}类科目 ｜ 共关联 ${idx.length} 条条文</div>
-    <div class="subj-hint">
-      <b>适用准则：</b>${stdChips || '—'}<br>
-      <span style="color:var(--sub)">下列条目可直接点击查看原文；点击后将连续渲染其所在准则/章，可继续滚动浏览。</span>
-    </div>
+    ${Guide.account(s)}
+    ${idx.length ? `<details class="pg pg-more"><summary>引用及正文提及的条文（${idx.length}）</summary>` : ''}
     ${sec('相关准则条文', zz)}
     ${sec('相关准则解释', js)}
     ${sec('相关实施问答', wd)}
     ${sec('相关应用案例', ca)}
-    ${idx.length===0?`<div class="empty">本科目在本知识库收录范围内未直接出现。<br>建议通过左侧「按准则查询」核对相关准则及官方原文。</div>`:''}
+    ${idx.length ? '</details>' : ''}
+    ${s.legacy.length ? `<details class="pg pg-more"><summary>旧目录关联（${s.legacy.length}，待核验）</summary>
+      <small>保留原始索引以便回查，可能包含无关条文。</small>${sec('原目录', s.legacy)}</details>` : ''}
   </div>`;
   c.scrollTop = 0;
   updateMetabar();
@@ -750,13 +702,20 @@ function setupObserver(){
     let best = null;
     entries.forEach(en=>{ if(en.isIntersecting){ if(!best || en.target.offsetTop < best.offsetTop) best = en.target; } });
     if(best){
+      if(!best.isConnected) return;
       const i = best.getAttribute('data-i');
       if(i!=null){ hlCard(+i); updateMetabar(+i); }
     }
   }, { root: c, rootMargin: '-10% 0px -70% 0px', threshold: 0 });
   document.querySelectorAll('#content .card[data-i]').forEach(el=>_obs.observe(el));
   // 滚动进度条
-  c.onscroll = ()=>{ updateProgress(); };
+  const matches = c.querySelector('.pg-results');
+  c.onscroll = () => {
+    if (matches && matches.isConnected && matches.getBoundingClientRect().bottom > c.getBoundingClientRect().top + c.clientHeight * 0.3) {
+      document.getElementById('metabar').classList.remove('on');
+    }
+    updateProgress();
+  };
 }
 function hlCard(i){
   document.querySelectorAll('#content .card.act').forEach(x=>x.classList.remove('act'));
@@ -779,7 +738,8 @@ function hlNav(){
   if(S.mode==='subj' && S.focus && S.focus.startsWith('科目：')){
     const n = S.focus.slice(3);
     document.querySelectorAll('#nav .skid a').forEach(a=>a.classList.toggle('act', a.dataset.sname===n));
-    const on = document.querySelector('#nav .skid a.act'); if(on) scrollNavTo(on);
+    const on = document.querySelector('#nav .skid a.act');
+    if(on){ on.closest('.scls').classList.remove('col'); scrollNavTo(on); }
   }
 }
 function scrollNavTo(a){
@@ -793,16 +753,8 @@ function scrollNavTo(a){
 /* ============ 吸顶元数据条 ============ */
 function updateMetabar(i){
   const bar = document.getElementById('metabar');
-  if(S.mode==='subj' && !document.querySelector('#content .card')){
-    // 科目首页：显示科目信息
-    var name = (S.focus||'').replace('科目：','');
-    const s = SUBTREE.flatMap(g=>g.items).find(x=>x.name===name);
-    if(s){ bar.classList.add('on');
-      mb('mb-doc', '科目 '+s.name+(s.code?'（'+s.code+'）':'')); mb('mb-w',''); mb('mb-p',''); mb('mb-e','');
-      mb('mb-s', s.cls+'类'); mb('mb-c','关联 '+(s.n||0)+' 条'); 
-      const u=document.getElementById('mb-u'); u.textContent=''; u.removeAttribute('href');
-    } else bar.classList.remove('on');
-    updateProgress(); return;
+  if(S.hub || (S.q && i == null) || S.mode==='subj' && !S.q){
+    bar.classList.remove('on'); updateProgress(); return;
   }
   if(i==null){
     const first = document.querySelector('#content .card[data-i]');
@@ -840,16 +792,30 @@ function setModeUIQuiet(){
   document.querySelectorAll('.mode').forEach(m=>m.classList.toggle('on', m.dataset.m===S.mode));
   renderNav();
 }
-document.querySelectorAll('.mode').forEach(m=>{
-  m.onclick = ()=>{
-    if(m.dataset.m === S.mode) return;
-    pushHist(S.focus || '首页');
-    S.mode=m.dataset.m; S.focus=null; S.q='';
-    document.getElementById('q').value=''; syncSearchUI();
-    setModeUI();
-    document.getElementById('content').innerHTML = S.mode==='std'?welcome():subjWelcome();
-    updateMetabar(); renderCrumb();
-  };
+function beginView(mode){
+  S.hub = null;
+  S.q = '';
+  S.focus = null;
+  _q.value = '';
+  closeSug();
+  syncSearchUI();
+  if(_obs) _obs.disconnect();
+  if(S.mode !== mode){ S.mode = mode; setModeUI(); }
+  else document.querySelectorAll('#nav a.act').forEach(a => a.classList.remove('act'));
+}
+function openDirectory(mode){
+  pushHist();
+  beginView(mode);
+  const c = document.getElementById('content');
+  c.innerHTML = mode==='std' ? welcome() : subjWelcome();
+  c.scrollTop = 0;
+  closeDrawer();
+  updateMetabar();
+  renderCrumb();
+  hlNav();
+}
+document.querySelectorAll('.mode').forEach(m => {
+  m.onclick = () => openDirectory(m.dataset.m);
 });
 // 主题
 function setTheme(t){
@@ -862,28 +828,22 @@ try{ const t = localStorage.getItem('kb-theme'); if(t) setTheme(t); }catch(e){}
 
 function welcome(){
   return `<div class="empty" style="padding-top:60px">
-    <div style="font-size:17px;font-weight:700;color:var(--ink);margin-bottom:14px">企业会计准则知识库 · 全量版</div>
+    <div style="font-size:17px;font-weight:700;color:var(--ink);margin-bottom:14px">企业会计准则知识库</div>
     <div style="line-height:2.1;text-align:left;display:inline-block">
     <span style="color:var(--sub)">本库整理部分财政部官方发布内容，覆盖范围仍需持续核验，按条文级结构化：</span><br>
     · <b>${STAT.kb} 条</b>准则原文（基本准则 + 第1—42号，含新旧版本）<br>
     · <b>${STAT.js} 条</b>准则解释（第1—20号）<br>
     · <b>${STAT.wd} 条</b>实施问答（24 个分类）<br>
     · <b>${STAT.ca} 条</b>应用案例（财政部官方发布）<br>
-    · <b>${STAT.sb} 个</b>会计科目（资产/负债/共同/所有者权益/成本/损益）<br><br>
+    · <b>${STAT.sb} 个</b>科目及相关项目（资产/负债/共同/所有者权益/成本/损益）<br><br>
     <b>按准则查询</b>：点击准则 / 章 / 条，主区将连续渲染该范围全部条文，<b>滚轮向下即可持续阅读</b>，左侧目录会随滚动自动高亮。<br>
-    <b>按会计科目查询</b>：切换左上角模式，查看某一科目适用的全部准则、条文、解释与案例，并附财政部官方原文链接。<br>
+    <b>按会计科目查询</b>：切换左上角模式，按业务、名称或编号查用法、分录和财政部依据。<br>
     <b>顶部元数据条</b>：随浏览内容自动显示文号 / 发布日期 / 生效日期 / 状态，并带阅读进度与「官方原文」链接。<br>
     <b>主题</b>：左上角可切换 浅色 / 羊皮纸 / 护眼绿 / 天蓝 / 黑夜。<br>
     <b>搜索</b>：顶部输入关键词、文号或科目名即可全局检索。</div></div>`;
 }
 function subjWelcome(){
-  return `<div class="empty" style="padding-top:60px">
-    <div style="font-size:17px;font-weight:700;color:var(--ink);margin-bottom:14px">按会计科目查询</div>
-    <div style="line-height:2.1;text-align:left;display:inline-block">
-    从左侧选择科目类别（资产 / 负债 / 共同 / 所有者权益 / 成本 / 损益），<br>
-    共 <b>${STAT.sb}</b> 个会计科目，可查询已建立的条文关联；无关联不代表不适用。<br>
-    点击具体科目，即可看到该科目涉及的适用准则、条文与官方原文超链接。<br>
-    点击条目可跳转到原文并连续滚动浏览。</div></div>`;
+  return Guide.directory();
 }
 
 /* ============ 工具 ============ */
@@ -901,64 +861,45 @@ document.getElementById('content').addEventListener('click', e=>{
 /* ---- 搜索框：联想 + 键盘导航 ---- */
 const _q = document.getElementById('q');
 let _deb = null;
-_q.addEventListener('input', e=>{
-  S.q = e.target.value.trim();
+_q.addEventListener('input', () => {
   syncSearchUI();
-  // 输入时只更新联想，不立刻重绘正文（避免闪烁）
-  if(_deb) clearTimeout(_deb);
-  _deb = setTimeout(()=>{ buildSug(S.q); }, 90);
+  closeSug();
+  _deb = setTimeout(() => buildSug(_q.value.trim()), 90);
 });
-_q.addEventListener('keydown', e=>{
+_q.addEventListener('keydown', e => {
+  if(e.isComposing) return;
   const box = document.getElementById('sugbox');
-  const open = box && box.classList.contains('on');
-  if(e.key === 'ArrowDown'){ e.preventDefault(); if(!open) buildSug(S.q); sugNav(1); return; }
-  if(e.key === 'ArrowUp'){ e.preventDefault(); if(open) sugNav(-1); return; }
-  if(e.key === 'Enter'){
+  const open = box.classList.contains('on');
+  if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
     e.preventDefault();
-    const i = sugPicked();               // 优先用键盘选中项（不依赖 DOM 是否已清）
-    if(open && i != null){
-      pickSug(i);
-    } else {
-      closeSug(); _q.blur();
-      doSearch();          // 回车才正式搜索（带高亮）
-    }
-    return;
-  }
-  if(e.key === 'Escape'){ closeSug(); _q.blur(); }
+    if(!open) buildSug(_q.value.trim());
+    sugNav(e.key === 'ArrowDown' ? 1 : -1);
+  } else if(e.key === 'Enter'){
+    e.preventDefault();
+    const item = box.querySelector('.cur');
+    if(open && item) chooseSuggestion(item);
+    else searchFor(_q.value);
+  } else if(e.key === 'Escape'){ closeSug(); _q.blur(); }
 });
-_q.addEventListener('focus', ()=>{ if(S.q) buildSug(S.q); });
-_q.addEventListener('blur', ()=>{ setTimeout(closeSug, 220); });
-
-/* 联想项点击：科目→科目视图；条文→跳到该条 */
+_q.addEventListener('focus', ()=>{ if(_q.value.trim()) buildSug(_q.value.trim()); });
+_q.addEventListener('blur', ()=>{ setTimeout(() => { if(document.activeElement !== _q) closeSug(); }, 220); });
 document.getElementById('sugbox').addEventListener('mousedown', e=>{
   const item = e.target.closest('.sg-i');
   if(!item) return;
   e.preventDefault();
-  if(item.dataset.s){                       // 会计科目项
-    const name = item.dataset.s;
-    closeSug(); _q.blur();
-    pushHist(S.focus || '首页');
-    S.q = name; _q.value = name; syncSearchUI();
-    showSubj(name);
-    return;
-  }
-  if(item.dataset.all){
-    closeSug(); _q.blur(); doSearch();
-    return;
-  }
-  const i = +item.dataset.i;
-  if(!isNaN(i)) pickSug(i);
+  chooseSuggestion(item);
 });
 /* 点空白处收起联想 */
 document.addEventListener('click', e=>{
   if(!e.target.closest('#searchwrap')) closeSug();
 });
 
-document.getElementById('qclr').onclick = ()=>{
-  S.q=''; _q.value=''; syncSearchUI(); closeSug();
-  S.focus=null;
-  document.getElementById('content').innerHTML = S.mode==='std'?welcome():subjWelcome();
-  updateMetabar(); renderCrumb(); _q.focus();
+document.getElementById('qclr').onclick = () => {
+  if(S.q) openDirectory(S.mode);
+  _q.value = '';
+  syncSearchUI();
+  closeSug();
+  _q.focus();
 };
 document.getElementById('toTop').onclick = ()=>{ document.getElementById('content').scrollTop=0; };
 
@@ -1230,7 +1171,7 @@ const _FONT_MAP = {
 };
 const _loadedFonts = {};
 function _loadFont(key){
-  const f=_FONT_MAP[key]; if(!f || _loadedFonts[key]) return;
+  const f=_FONT_MAP[key]; if(window.KB_SNAPSHOT || !f || _loadedFonts[key]) return;
   const l=document.createElement('link'); l.rel='stylesheet'; l.href=f.css; l.crossOrigin='anonymous';
   document.head.appendChild(l); _loadedFonts[key]=1;
 }
@@ -1273,12 +1214,12 @@ function _setStat(total, mine, isNew, online){
   if(c){ if(isNew && online) c.classList.add('newip'); else c.classList.remove('newip'); }
   window.__visit = {total:total, mine:mine, isNew:isNew, online:online};
 }
-function showToast(msg, icon){
+function showToast(msg, icon, duration = 3000){
   const t=document.getElementById('toast'); if(!t) return;
   const im=t.querySelector('.tlogin'); if(im && icon) im.textContent=icon;
   const m=document.getElementById('toastMsg'); if(m) m.textContent=msg;
   t.classList.add('show');
-  clearTimeout(window.__tt); window.__tt=setTimeout(function(){ t.classList.remove('show'); }, 6500);
+  clearTimeout(window.__tt); window.__tt=setTimeout(function(){ t.classList.remove('show'); }, duration);
 }
 async function _fetchJSON(url, ms){
   try{
@@ -1292,17 +1233,13 @@ async function _fetchJSON(url, ms){
 }
 async function recordVisit(){
   /* ---- 1) 本地统计（同步、零依赖，保证进入即生效）---- */
-  _localVisitor();
-  let mine=1, total=1, isNewLocal=false;
+  try{ _localVisitor(); }catch(e){}
+  let mine=1, total=1;
   try{
     mine=parseInt(localStorage.getItem('kb_mine')||'0',10)+1; localStorage.setItem('kb_mine', mine);
     total=parseInt(localStorage.getItem('kb_total')||'0',10)+1; localStorage.setItem('kb_total', total);
-    isNewLocal=(mine===1);
   }catch(e){}
   _setStat(total, mine, false, false);
-  showToast((isNewLocal?'🎉 欢迎首次访问本知识库！':'👋 欢迎回来！')+' 您已第 '+mine+' 次浏览本站（本机统计）。', isNewLocal?'🎉':'👋');
-
-
 }
 
 /* ============ 邮箱验证后自主改密 ============ */
