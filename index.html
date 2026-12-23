@@ -394,6 +394,7 @@ mark{background:var(--mark);padding:0 1px;border-radius:2px}
 .mathimg.inl{display:inline-block;vertical-align:-0.22em;margin:0 3px;padding:0;border:none;background:transparent}
 </style>
 <link rel="stylesheet" href="assets/hub.css">
+<link rel="stylesheet" href="assets/practice.css">
 </head>
 <body>
 <div id="gate">
@@ -452,7 +453,7 @@ mark{background:var(--mark);padding:0 1px;border-radius:2px}
       <button id="menuBtn" title="目录" aria-label="打开目录">☰</button>
       <div id="searchwrap">
         <svg class="sic" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14"/></svg>
-        <input id="q" autocomplete="off" spellcheck="false" placeholder="搜索条文、关键词、文号、科目…">
+        <input id="q" autocomplete="off" spellcheck="false" aria-label="搜索业务、科目、编号、条文或文号" placeholder="搜业务、科目、编号、条文或文号…">
         <button id="qclr" title="清空" aria-label="清空搜索">
           <svg viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
         </button>
@@ -517,10 +518,11 @@ mark{background:var(--mark);padding:0 1px;border-radius:2px}
   <div class="note">字体自 CDN 按需加载；离线时自动回退系统字体。设置仅保存在本机浏览器。</div>
 </div>
 
-<div id="toast"><span class="tlogin">👋</span><span id="toastMsg"></span></div>
+<div id="toast" role="status"><span class="tlogin">👋</span><span id="toastMsg"></span></div>
 
 <script src="assets/data.js"></script>
 <script src="assets/app.js"></script>
+<script src="assets/practice.js"></script>
 <script src="assets/hub.js"></script>
 
 </body>

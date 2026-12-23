@@ -15,5 +15,11 @@ def validate():
     for c in json.loads((ROOT/'data/changes.json').read_text()):
         assert (ROOT/c['after']).is_file()
         if c['before']:assert (ROOT/c['before']).is_file()
+    from build import read
+    from practice import compile_practice
+    for repair in read('repairs'):
+        records[repair['index']]['t'] = repair['text']
+    practice = compile_practice(records, sub, read)
+    print(len(practice['accounts']), '个科目及项目，', len(practice['cases']), '个场景，', len(practice['evidence']), '条引文')
     print(f'Validated {len(records)} articles, {len(library)} live documents and immutable versions')
 if __name__=='__main__':validate()
