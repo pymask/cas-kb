@@ -44,6 +44,9 @@ def build():
     from practice import compile_practice
     practice = compile_practice(data, sub, read)
     stat['sb'] = len(practice['accounts'])
+    # The dashboard only needs counts, not multi-megabyte history downloads.
+    for key in ('library', 'changes'):
+        stat[key] = len(read(key))
     # Source snapshots are searchable in the separate live library. Do not silently
     # replace curated article IDs, legal status, or subject mappings.
     payload={'DATA':data,'TREE':tree,'SUBTREE':sub,'STAT':stat,'MATHIMG':read('mathimg'),'PRACTICE':practice}

@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      check_result: ${{ steps.collect.outcome }}
+      incomplete: ${{ steps.collect.outputs.incomplete }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,16 +32,27 @@ jobs:
       - name: 采集正文与附件，生成版本差异
         id: collect
         if: github.event_name != 'push'
-        continue-on-error: true
         env:
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python scripts/upd_status.py
+        run: |
+          code=0
+          python scripts/upd_status.py || code=$?
+          # A partial check can still publish the last usable snapshots.
+          # An unexpected crash must not publish an old check as a fresh run.
+          if [ "$code" -eq 2 ] && jq -e --arg run "$RUN_URL" \
+              '.run_url == $run and .complete == false and (.errors | length > 0)' update_status.json >/dev/null; then
+            echo "incomplete=true" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
       - name: 构建并校验站点
         run: |
           python scripts/build.py
           python scripts/validate.py
           node --check assets/app.js
           node --check assets/hub.js
+          node --check assets/practice.js
+          node --test tests/*.test.js
       - name: 保存知识、历史和检查记录
         if: github.event_name != 'push'
         run: |
@@ -69,8 +80,14 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
-      - name: 标记不完整检查
-        if: needs.sync.outputs.check_result == 'failure'
+  source-check:
+    name: 核对官方来源完整性
+    needs: sync
+    if: needs.sync.outputs.incomplete == 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: 报告未恢复的采集异常
         run: |
-          echo '部分官方来源未能完整检查；已发布真实错误状态并保留有效内容，请查阅更新日志。'
+          echo '::error::官方来源检查不完整。详情见采集步骤及 update_status.json，网站发布结果请查看 deploy 作业。'
           exit 1

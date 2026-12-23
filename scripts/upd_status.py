@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urlunsplit
 import os
+import threading
+from contextlib import closing
 import requests
 from bs4 import BeautifulSoup
 ROOT=Path(__file__).resolve().parents[1]
@@ -17,10 +19,10 @@ def canonical(url):
         raise ValueError('非已登记官方来源')
     return urlunsplit(('https',p.netloc,p.path,p.query,''))
 
-def fetch_once(url):
+def fetch_once(url, session=None):
     url=canonical(url)
     for _ in range(5):
-        r=requests.get(url,timeout=(15,25),headers={'User-Agent':'CAS-KB/2.0 official-source research'},allow_redirects=False)
+        r=(session or requests).get(url,timeout=(15,25),headers={'User-Agent':'CAS-KB/2.0 official-source research'},allow_redirects=False)
         if r.is_redirect:
             url=canonical(urljoin(url,r.headers['Location']));continue
         r.raise_for_status()
@@ -36,17 +38,48 @@ def transient(exc):
         exc, (requests.exceptions.SSLError, requests.exceptions.ProxyError))
 
 
-def fetch(url):
-    # Space out the final attempt without increasing request volume.
-    delays = (0, 2, 6, 25)
+def fetch(url, *, session=None, deadline=None, delays=(0, 2, 6, 25)):
+    """The standalone verifier retries inline. The collector defers its final try."""
     for attempt, delay in enumerate(delays):
+        if deadline is not None and time.monotonic() + delay >= deadline:
+            raise TimeoutError('达到本轮采集时间上限，未完成的来源保留上次版本')
         if delay:
             time.sleep(delay)
         try:
-            return fetch_once(url)
+            return fetch_once(url, session=session)
         except requests.RequestException as exc:
             if not transient(exc) or attempt == len(delays) - 1:
                 raise
+
+
+class OfficialReader:
+    """Reuse each worker's connections. Leave the last attempt for a later pass."""
+    def __init__(self, budget=21 * 60):
+        self.deadline = time.monotonic() + budget
+        self.local = threading.local()
+        self.sessions = []
+        self.backlog = 0
+        self.recovered = 0
+
+    def close(self):
+        for session in self.sessions:
+            session.close()
+
+    def load(self, url, *, final=False):
+        if not hasattr(self.local, 'session'):
+            self.local.session = requests.Session()
+            self.sessions.append(self.local.session)
+        return fetch(url, session=self.local.session, deadline=self.deadline,
+                     delays=(0,) if final else (0, 2, 6))
+
+    def retry(self, url):
+        return self.load(url, final=True)
+
+    def cooldown(self, last_failed, count):
+        self.backlog += count
+        wait = min(last_failed + 45, self.deadline) - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
 
 
 def check_exit(status, previous):
@@ -109,33 +142,43 @@ def classify(title, fallback):
         if key in title:return kind
     return fallback
 
-def document(item):
-    r,url=fetch(item['url']);soup=html(r)
+def attachment(url, title, load):
+    a = {'url': url, 'title': title, 'status': 'pending'}
+    try:
+        response, actual = load(url)
+        a['sha256'] = hashlib.sha256(response.content).hexdigest()
+        ext = Path(urlsplit(actual).path).suffix.lower()
+        if ext == '.pdf':
+            from pypdf import PdfReader
+            at = '\n'.join(p.extract_text() or '' for p in PdfReader(io.BytesIO(response.content)).pages)
+            if len(at.strip()) < 40:
+                raise ValueError('扫描PDF需OCR')
+            a['text'] = at.strip()
+        elif ext in ('.doc', '.docx'):
+            at = word_text(response.content, ext)
+            if len(at.strip()) < 40:
+                raise ValueError('Word正文过短')
+            a['text'] = at
+        else:
+            raise ValueError('附件格式需人工提取，正文尚不包含该附件全文')
+        a['status'] = 'extracted'
+    except Exception as exc:
+        a['error'] = str(exc)[:240]
+        if transient(exc):
+            a['transient'] = True
+    return a
+
+
+def document(item, load=None, load_attachment=None):
+    load = load or fetch
+    r,url=load(item['url']);soup=html(r)
     attachment_links={u:t for u,t in links(soup,url).items() if re.search(r'\.(pdf|docx?|xlsx?)(?:\?|$)',u,re.I)}
     text=extract(soup,allow_short=bool(attachment_links))
     title=soup.find('meta',attrs={'name':'ArticleTitle'})
     title=title.get('content') if title else item.get('title')
     title=title or (soup.title.get_text(strip=True) if soup.title else url)
-    attachments=[]
-    for u,label in attachment_links.items():
-        if not re.search(r'\.(pdf|docx?|xlsx?)(?:\?|$)',u,re.I):continue
-        a={'url':u,'title':label or u.split('/')[-1],'status':'pending'}
-        try:
-            ar,au=fetch(u);a['sha256']=hashlib.sha256(ar.content).hexdigest()
-            if '.pdf' in urlsplit(au).path.lower():
-                from pypdf import PdfReader
-                at='\n'.join(p.extract_text() or '' for p in PdfReader(io.BytesIO(ar.content)).pages)
-                if len(at.strip())<40:raise ValueError('扫描PDF需OCR')
-                a['text']=at.strip();a['status']='extracted'
-            elif re.search(r'\.docx?$',urlsplit(au).path,re.I):
-                at=word_text(ar.content,Path(urlsplit(au).path).suffix.lower())
-                if len(at.strip())<40:raise ValueError('Word正文过短')
-                a['text']=at;a['status']='extracted'
-            else:a['error']='附件格式需人工提取，正文尚不包含该附件全文'
-        except Exception as e:
-            a['error']=str(e)[:240]
-            if transient(e):a['transient']=True
-        attachments.append(a)
+    attachments = [attachment(u, label or u.split('/')[-1], load_attachment or load)
+                   for u, label in attachment_links.items()]
     if not text.strip():text='此发布页正文见附件。'
     kind=classify(title,item.get('kind','官方资料'))
     return {'url':url,'title':title,'kind':kind,'publisher':item.get('publisher','财政部'),
@@ -171,61 +214,159 @@ def ingest(root,docs,now):
     save(p,sorted(current.values(),key=lambda x:(x['updated_at'],x['id']),reverse=True));save(lp,events+history)
     return events,len(current)
 
-def discover(config,max_pages):
-    queue=[(u,s,0) for s in config['feeds'] for u in s['urls']];visited=set();found={};errors=[];reports=[]
-    while queue and len(visited)<max_pages:
-        url,source,depth=queue.pop(0)
-        if url in visited:continue
-        visited.add(url)
-        try:
-            r,actual=fetch(url);ls=links(html(r),actual);count=0;recognized=0
-            for u,title in ls.items():
-                if re.search(source.get('article_pattern',r'/t\d{8}_\d+\.htm'),u):
-                    recognized+=1
-                    if source.get('all_articles') or re.search(source.get('keywords',config['keywords']),title):
-                        found[u]={'url':u,'title':title,'kind':source['kind'],'publisher':source.get('publisher','财政部')};count+=1
-                elif depth<source.get('depth',0) and u.startswith(source['prefix']) and (u.endswith('/') or re.search(r'/index(?:_\d+)?\.htm$',u)) and u not in visited:
-                    queue.append((u,source,depth+1))
-            if not recognized and not any(u.startswith(source['prefix']) and u.endswith('/') for u in ls):raise ValueError('栏目结构异常或无可识别条目')
-            reports.append({'url':url,'ok':True,'articles':count})
-        except Exception as e:errors.append({'url':url,'error':str(e)[:240],'transient':transient(e)});reports.append({'url':url,'ok':False})
-    if queue:errors.append({'url':'discovery','error':'达到栏目抓取上限；未遍历栏目不声明已检查'})
-    return found,errors,reports
+def error_record(url, exc):
+    return {'url': url, 'error': str(exc)[:240], 'transient': transient(exc)}
+
+
+def discover(config, max_pages, reader=None):
+    queue = [(u, source, 0) for source in config['feeds'] for u in source['urls']]
+    visited, found, errors, reports = set(), {}, [], []
+    deferred = []
+    last_failed = 0
+
+    def visit(url, source, depth, load):
+        response, actual = load(url)
+        ls = links(html(response), actual)
+        count = recognized = 0
+        for u, title in ls.items():
+            if re.search(source.get('article_pattern', r'/t\d{8}_\d+\.htm'), u):
+                recognized += 1
+                if source.get('all_articles') or re.search(source.get('keywords', config['keywords']), title):
+                    found[u] = {'url': u, 'title': title, 'kind': source['kind'],
+                                'publisher': source.get('publisher', '财政部')}
+                    count += 1
+            elif (depth < source.get('depth', 0) and u.startswith(source['prefix'])
+                  and (u.endswith('/') or re.search(r'/index(?:_\d+)?\.htm$', u)) and u not in visited):
+                queue.append((u, source, depth + 1))
+        if not recognized and not any(u.startswith(source['prefix']) and u.endswith('/') for u in ls):
+            raise ValueError('栏目结构异常或无可识别条目')
+        reports.append({'url': url, 'ok': True, 'articles': count})
+
+    while queue or deferred:
+        while queue:
+            item = queue.pop(0)
+            url = item[0]
+            if url in visited:
+                continue
+            if len(visited) >= max_pages:
+                if not any(e['url'] == 'discovery' for e in errors):
+                    errors.append({'url': 'discovery', 'error': '达到栏目抓取上限，未遍历栏目不声明已检查'})
+                queue.clear()
+                break
+            visited.add(url)
+            try:
+                visit(*item, reader.load if reader else fetch)
+            except Exception as exc:
+                if reader and transient(exc):
+                    deferred.append(item)
+                    last_failed = time.monotonic()
+                else:
+                    errors.append(error_record(url, exc))
+                    reports.append({'url': url, 'ok': False})
+        # A recovered index may itself link to more pages. Process those too.
+        if deferred:
+            reader.cooldown(last_failed, len(deferred))
+            for item in deferred:
+                try:
+                    visit(*item, reader.retry)
+                    reader.recovered += 1
+                except Exception as exc:
+                    errors.append(error_record(item[0], exc))
+                    reports.append({'url': item[0], 'ok': False})
+            deferred.clear()
+    return found, errors, reports
+
+
+def collect_documents(items, existing, reader):
+    """Revisit only failed URLs. A failed attachment cannot overwrite a good copy."""
+    errors, results, deferred = [], [], []
+    last_failed = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        pending = {pool.submit(document, item, reader.load): item for item in items}
+        for future in concurrent.futures.as_completed(pending):
+            item = pending[future]
+            try:
+                doc = future.result()
+            except Exception as exc:
+                if transient(exc):
+                    deferred.append((item, None))
+                    last_failed = time.monotonic()
+                else:
+                    errors.append(error_record(item['url'], exc))
+                continue
+            results.append(doc)
+            for i, file in enumerate(doc['attachments']):
+                if file.get('transient'):
+                    deferred.append((doc, i))
+                    last_failed = time.monotonic()
+
+        if deferred:
+            reader.cooldown(last_failed, len(deferred))
+            retries = {}
+            for item, i in deferred:
+                if i is None:
+                    job = pool.submit(document, item, reader.retry, reader.load)
+                else:
+                    file = item['attachments'][i]
+                    job = pool.submit(attachment, file['url'], file['title'], reader.retry)
+                retries[job] = (item, i)
+            for future in concurrent.futures.as_completed(retries):
+                item, i = retries[future]
+                if i is None:
+                    try:
+                        results.append(future.result())
+                        reader.recovered += 1
+                    except Exception as exc:
+                        errors.append(error_record(item['url'], exc))
+                else:
+                    file = item['attachments'][i] = future.result()
+                    if file['status'] == 'extracted':
+                        reader.recovered += 1
+
+    docs = []
+    for doc in results:
+        failed = [a for a in doc['attachments'] if a['status'] != 'extracted']
+        if not failed or doc['url'] not in existing:
+            docs.append(doc)
+        for file in failed:
+            errors.append({'url': file['url'], 'error': file.get('error', '附件待提取'),
+                           'transient': file.get('transient', False)})
+    return docs, errors
+
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--offline',action='store_true');ap.add_argument('--seeds-only',action='store_true');ap.add_argument('--max-pages',type=int,default=80);ap.add_argument('--max-docs',type=int,default=500);args=ap.parse_args()
     if args.offline:
         print('离线校验：不改变线上检查时间或状态');return
     now=datetime.now(timezone.utc).isoformat(timespec='seconds');config=json.loads((ROOT/'data/sources.json').read_text());found={};errors=[];reports=[]
-    if not args.seeds_only:found,errors,reports=discover(config,args.max_pages)
-    for item in config['documents']:found[canonical(item['url'])]=item
-    # Previously collected sources are rechecked even after disappearing from feeds.
-    lib=ROOT/'data/library.json'
-    if lib.exists():
-        for item in json.loads(lib.read_text()):found.setdefault(item['url'],item)
-    items=sorted(found.values(),key=lambda x:x['url'])
-    if len(items)>args.max_docs:errors.append({'url':'documents','error':'达到正文抓取上限，本次检查不完整'})
-    docs=[]
-    existing={x['url']:x for x in json.loads(lib.read_text())} if lib.exists() else {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        futures={pool.submit(document,x):x for x in items[:args.max_docs]}
-        for f in concurrent.futures.as_completed(futures):
-            try:
-                d=f.result()
-                failed=any(a['status']!='extracted' for a in d['attachments'])
-                if not (failed and d['url'] in existing):docs.append(d)
-                for a in d['attachments']:
-                    if a['status']!='extracted':errors.append({'url':a['url'],'error':a.get('error','附件待提取'),'transient':a.get('transient',False)})
-            except Exception as e:errors.append({'url':futures[f]['url'],'error':str(e)[:240],'transient':transient(e)})
+    library = ROOT / 'data/library.json'
+    existing = {x['url']: x for x in json.loads(library.read_text())} if library.exists() else {}
+    with closing(OfficialReader()) as reader:
+        if not args.seeds_only:
+            found, errors, reports = discover(config, args.max_pages, reader)
+        for item in config['documents']:
+            found[canonical(item['url'])] = item
+        for url, item in existing.items():
+            found.setdefault(url, item)
+        items = sorted(found.values(), key=lambda x: x['url'])
+        if len(items) > args.max_docs:
+            errors.append({'url': 'documents', 'error': '达到正文抓取上限，本次检查不完整'})
+        docs, doc_errors = collect_documents(items[:args.max_docs], existing, reader)
+        errors.extend(doc_errors)
+    errors.sort(key=lambda e: e['url'])
     events,total=ingest(ROOT,docs,now)
     previous=json.loads((ROOT/'update_status.json').read_text())
     complete=not errors and not args.seeds_only
     status={'schema':2,'checked':now,'complete':complete,'offline':False,'last_success':now if complete else previous.get('last_success'),
       'scope':'登记栏目、证监会首页重点链接及历史已采集来源；不代表官方资料全量覆盖','sources':reports,'errors':errors,'err':None if complete else '本次检查不完整，请查看来源明细；保留上次成功正文。',
       'counts':{'checked_documents':len(docs),'discovered':len(items),'library':total,'added':sum(e['type']=='added' for e in events),'changed':sum(e['type']=='changed' for e in events)},'run_url':os.environ.get('RUN_URL'),'new_std':[],'new_interp':[],'notices':[]}
+    status['recheck'] = {'retried': reader.backlog, 'recovered': reader.recovered}
     save(ROOT/'update_status.json',status)
     cp=ROOT/'data/checks.json';checks=json.loads(cp.read_text()) if cp.exists() else []
     save(cp,([status]+checks)[:180])
     print(json.dumps(status['counts'],ensure_ascii=False));print('errors',len(errors))
+    print('延迟补查', reader.backlog, '恢复', reader.recovered)
+    for e in errors[:10]:
+        print('来源未完成', e['url'], e['error'].replace('\n', ' ').replace('\r', ' '))
     check_exit(status,previous)
 if __name__=='__main__':main()

@@ -14,4 +14,9 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
       - run: python scripts/build.py && python scripts/validate.py
-      - run: node --check assets/app.js && node --check assets/hub.js
+      - name: 验证查询和资料加载逻辑
+        run: |
+          node --check assets/app.js
+          node --check assets/hub.js
+          node --check assets/practice.js
+          node --test tests/*.test.js

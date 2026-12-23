@@ -70,11 +70,11 @@ class ScheduledCheckTests(unittest.TestCase):
             before = library.read_bytes()
             updater.save(root/'data/sources.json', {'documents':docs})
             updater.save(root/'update_status.json', {'complete':True, 'last_success':'2026-12-01'})
-            def collect(item):
+            def collect(item, *loaders):
                 if item['title'] == 'b':
                     raise requests.HTTPError(response=Mock(status_code=502))
                 return item
-            with patch.object(updater, 'discover', return_value=({}, [], [{'ok':True}])), patch.object(updater, 'document', side_effect=collect), patch('builtins.print'):
+            with patch('upd_status.time.sleep'), patch.object(updater, 'discover', return_value=({}, [], [{'ok':True}])), patch.object(updater, 'document', side_effect=collect), patch('builtins.print'):
                 updater.main()
                 status = json.loads((root/'update_status.json').read_text())
                 self.assertFalse(status['complete'])
