@@ -1,20 +1,15 @@
 {
   "schema": 2,
-  "checked": "2026-12-25T19:17:51+00:00",
+  "checked": "2026-12-26T07:13:59+00:00",
   "complete": true,
   "offline": false,
-  "last_success": "2026-12-25T19:17:51+00:00",
+  "last_success": "2026-12-26T07:13:59+00:00",
   "scope": "登记栏目、证监会首页重点链接及历史已采集来源；不代表官方资料全量覆盖",
   "sources": [
     {
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/kuaijizhunzeshishi/",
       "ok": true,
       "articles": 10
-    },
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/",
-      "ok": true,
-      "articles": 64
     },
     {
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/",
@@ -75,6 +70,51 @@
       "url": "https://www.csrc.gov.cn/",
       "ok": true,
       "articles": 1
+    },
+    {
+      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/gfzfyyal/",
+      "ok": true,
+      "articles": 7
+    },
+    {
+      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/srzzyy/",
+      "ok": true,
+      "articles": 10
+    },
+    {
+      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/pppkjclyyal/",
+      "ok": true,
+      "articles": 3
+    },
+    {
+      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/sdszzyyal/",
+      "ok": true,
+      "articles": 1
+    },
+    {
+      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/wbzszzyyal/",
+      "ok": true,
+      "articles": 3
+    },
+    {
+      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/qyhbzzyyal/",
+      "ok": true,
+      "articles": 1
+    },
+    {
+      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/zlzzyyal/",
+      "ok": true,
+      "articles": 4
+    },
+    {
+      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/jrgjzzyy/",
+      "ok": true,
+      "articles": 9
+    },
+    {
+      "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/",
+      "ok": true,
+      "articles": 64
     },
     {
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/chzzsswd/",
@@ -195,46 +235,6 @@
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/xqykjzzsswd/",
       "ok": true,
       "articles": 2
-    },
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/gfzfyyal/",
-      "ok": true,
-      "articles": 7
-    },
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/srzzyy/",
-      "ok": true,
-      "articles": 10
-    },
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/pppkjclyyal/",
-      "ok": true,
-      "articles": 3
-    },
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/sdszzyyal/",
-      "ok": true,
-      "articles": 1
-    },
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/wbzszzyyal/",
-      "ok": true,
-      "articles": 3
-    },
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/qyhbzzyyal/",
-      "ok": true,
-      "articles": 1
-    },
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/zlzzyyal/",
-      "ok": true,
-      "articles": 4
-    },
-    {
-      "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/jrgjzzyy/",
-      "ok": true,
-      "articles": 9
     }
   ],
   "errors": [],
@@ -246,12 +246,12 @@
     "added": 0,
     "changed": 0
   },
-  "run_url": "https://github.com/pymask/cas-kb/actions/runs/51835215027",
+  "run_url": "https://github.com/pymask/cas-kb/actions/runs/51913988328",
   "new_std": [],
   "new_interp": [],
   "notices": [],
   "recheck": {
-    "retried": 0,
-    "recovered": 0
+    "retried": 4,
+    "recovered": 4
   }
 }
