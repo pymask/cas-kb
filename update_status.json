@@ -1,7 +1,7 @@
 {
   "schema": 2,
-  "checked": "2026-12-29T20:46:01+00:00",
-  "complete": true,
+  "checked": "2026-12-30T07:53:43+00:00",
+  "complete": false,
   "offline": false,
   "last_success": "2026-12-29T20:46:01+00:00",
   "scope": "登记栏目、证监会首页重点链接及历史已采集来源；不代表官方资料全量覆盖",
@@ -14,7 +14,7 @@
     {
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/",
       "ok": true,
-      "articles": 64
+      "articles": 63
     },
     {
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/srzzzq/",
@@ -24,7 +24,7 @@
     {
       "url": "https://kjs.mof.gov.cn/zhengcefabu/",
       "ok": true,
-      "articles": 1
+      "articles": 2
     },
     {
       "url": "https://kjs.mof.gov.cn/zhengcefabu/index_1.htm",
@@ -34,7 +34,7 @@
     {
       "url": "https://kjs.mof.gov.cn/zhengcefabu/index_2.htm",
       "ok": true,
-      "articles": 0
+      "articles": 1
     },
     {
       "url": "https://kjs.mof.gov.cn/gongzuotongzhi/",
@@ -44,12 +44,12 @@
     {
       "url": "https://kjs.mof.gov.cn/gongzuotongzhi/index_1.htm",
       "ok": true,
-      "articles": 4
+      "articles": 3
     },
     {
       "url": "https://kjs.mof.gov.cn/gongzuotongzhi/index_2.htm",
       "ok": true,
-      "articles": 2
+      "articles": 3
     },
     {
       "url": "https://kjs.mof.gov.cn/zhengcejiedu/",
@@ -119,7 +119,7 @@
     {
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/srzzsswd/",
       "ok": true,
-      "articles": 5
+      "articles": 4
     },
     {
       "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/pppkjclsswd/",
@@ -237,16 +237,22 @@
       "articles": 9
     }
   ],
-  "errors": [],
-  "err": null,
+  "errors": [
+    {
+      "url": "https://kjs.mof.gov.cn/zt/kjzzss/sswd/srzzsswd/202012/t20201211_3634035.htm",
+      "error": "未识别正文区域，保留上一版本",
+      "transient": false
+    }
+  ],
+  "err": "本次检查不完整，请查看来源明细；保留上次成功正文。",
   "counts": {
-    "checked_documents": 232,
-    "discovered": 232,
-    "library": 232,
-    "added": 1,
-    "changed": 0
+    "checked_documents": 233,
+    "discovered": 234,
+    "library": 234,
+    "added": 2,
+    "changed": 1
   },
-  "run_url": "https://github.com/pymask/cas-kb/actions/runs/52610230052",
+  "run_url": "https://github.com/pymask/cas-kb/actions/runs/52706637568",
   "new_std": [],
   "new_interp": [],
   "notices": [],
