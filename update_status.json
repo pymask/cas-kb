@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "checked": "2026-12-31T07:55:56+00:00",
+  "checked": "2026-12-31T20:30:42+00:00",
   "complete": false,
   "offline": false,
   "last_success": "2026-12-29T20:46:01+00:00",
@@ -39,7 +39,7 @@
     {
       "url": "https://kjs.mof.gov.cn/gongzuotongzhi/",
       "ok": true,
-      "articles": 2
+      "articles": 1
     },
     {
       "url": "https://kjs.mof.gov.cn/gongzuotongzhi/index_1.htm",
@@ -249,10 +249,10 @@
     "checked_documents": 234,
     "discovered": 235,
     "library": 235,
-    "added": 1,
+    "added": 0,
     "changed": 0
   },
-  "run_url": "https://github.com/pymask/cas-kb/actions/runs/52927100181",
+  "run_url": "https://github.com/pymask/cas-kb/actions/runs/53033661247",
   "new_std": [],
   "new_interp": [],
   "notices": [],
